@@ -571,26 +571,31 @@ fun GatewayScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Google Account", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = userEmail ?: "Signed in",
+                            text = if (userEmail != null) "Google Account" else "Device Storage Mode",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = userEmail ?: "Data saved locally on this device",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("sign_out_button"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_sign_out))
+                    if (userEmail != null) {
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("sign_out_button"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.action_sign_out))
+                        }
                     }
                 }
             }

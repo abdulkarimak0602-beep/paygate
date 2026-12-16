@@ -3,7 +3,7 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.PayGateRepository
+import com.example.data.PayGateDataSource
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
 import com.example.model.GatewayCurrency
@@ -32,7 +32,7 @@ sealed interface UiState<out T> {
 }
 
 class PayGateViewModel(
-    private val repository: PayGateRepository,
+    private val repository: PayGateDataSource,
     private val currentUserId: String,
     initialMerchantName: String
 ) : ViewModel() {

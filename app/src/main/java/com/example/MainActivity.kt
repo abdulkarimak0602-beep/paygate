@@ -67,6 +67,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.auth.AuthScreen
 import com.example.auth.signOut
+import com.example.data.LocalPayGateRepository
 import com.example.data.PayGateRepository
 import com.example.model.BankAccount
 import com.example.model.GatewayProfile
@@ -123,24 +124,12 @@ fun AppContent() {
     val context = LocalContext.current
     val isFirebaseConfigured = remember(context) { FirebaseApp.getApps(context).isNotEmpty() }
     if (!isFirebaseConfigured) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                tonalElevation = 2.dp
-            ) {
-                Text(
-                    text = "Firebase configuration (google-services.json) is not included in this build. Download the APK from AI Studio Settings -> Generate APK, or add GOOGLE_SERVICES_JSON_BASE64 and DEBUG_KEYSTORE_BASE64 secrets to your GitHub workflow.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(20.dp)
-                )
-            }
-        }
+        PayGateShell(
+            currentUserId = "local_device_merchant",
+            userEmail = null,
+            initialMerchantName = "Personal PayGate",
+            isCloudConfigured = false
+        )
         return
     }
 
@@ -166,7 +155,8 @@ fun AppContent() {
             PayGateShell(
                 currentUserId = uid,
                 userEmail = user.email,
-                initialMerchantName = defaultName
+                initialMerchantName = defaultName,
+                isCloudConfigured = true
             )
         }
     }
@@ -177,23 +167,29 @@ fun AppContent() {
 fun PayGateShell(
     currentUserId: String,
     userEmail: String?,
-    initialMerchantName: String
+    initialMerchantName: String,
+    isCloudConfigured: Boolean
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: PayGateViewModel = viewModel(
-        key = currentUserId,
+        key = "${currentUserId}_$isCloudConfigured",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val repo = if (isCloudConfigured) {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    val db = FirebaseFirestore.getInstance(databaseId)
+                    PayGateRepository(db)
+                } else {
+                    LocalPayGateRepository(app)
+                }
                 PayGateViewModel(
-                    repository = PayGateRepository(db),
+                    repository = repo,
                     currentUserId = currentUserId,
                     initialMerchantName = initialMerchantName
                 )

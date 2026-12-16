@@ -36,7 +36,7 @@ import java.security.SecureRandom
 class PayGateRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
-) {
+) : PayGateDataSource {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -65,7 +65,7 @@ class PayGateRepository(
     private fun payoutsCol(uid: String) =
         db.collection("users").document(uid).collection("payouts")
 
-    fun observeGatewayProfile(userId: String): Flow<GatewayProfile?> = flow {
+    override fun observeGatewayProfile(userId: String): Flow<GatewayProfile?> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         val docRef = profileDocRef(uid)
@@ -93,7 +93,7 @@ class PayGateRepository(
         )
     }
 
-    fun observeBankAccounts(userId: String): Flow<List<BankAccount>> = flow {
+    override fun observeBankAccounts(userId: String): Flow<List<BankAccount>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         val path = "users/$uid/bankAccounts"
@@ -121,7 +121,7 @@ class PayGateRepository(
         )
     }
 
-    fun observeTransactions(userId: String): Flow<List<GatewayTransaction>> = flow {
+    override fun observeTransactions(userId: String): Flow<List<GatewayTransaction>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         val path = "users/$uid/transactions"
@@ -149,7 +149,7 @@ class PayGateRepository(
         )
     }
 
-    fun observePaymentLinks(userId: String): Flow<List<PaymentLink>> = flow {
+    override fun observePaymentLinks(userId: String): Flow<List<PaymentLink>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         val path = "users/$uid/paymentLinks"
@@ -177,7 +177,7 @@ class PayGateRepository(
         )
     }
 
-    fun observePayouts(userId: String): Flow<List<PayoutRecord>> = flow {
+    override fun observePayouts(userId: String): Flow<List<PayoutRecord>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         val path = "users/$uid/payouts"
@@ -205,7 +205,7 @@ class PayGateRepository(
         )
     }
 
-    suspend fun ensureGatewayProfile(defaultMerchantName: String): Result<Unit> {
+    override suspend fun ensureGatewayProfile(defaultMerchantName: String): Result<Unit> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/profile/gateway"
         return try {
@@ -241,7 +241,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun addBangladeshiBankAccount(
+    override suspend fun addBangladeshiBankAccount(
         existingAccounts: List<BankAccount>,
         bankName: String,
         branchName: String,
@@ -327,7 +327,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun setPrimaryBankAccount(
+    override suspend fun setPrimaryBankAccount(
         account: BankAccount,
         existingAccounts: List<BankAccount>
     ): Result<Unit> {
@@ -371,7 +371,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun deleteBankAccount(
+    override suspend fun deleteBankAccount(
         account: BankAccount,
         remainingAccounts: List<BankAccount>
     ): Result<Unit> {
@@ -420,7 +420,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun processTerminalCharge(
+    override suspend fun processTerminalCharge(
         profile: GatewayProfile,
         amountCents: Long,
         customerName: String,
@@ -520,7 +520,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun transitionTransactionStatus(
+    override suspend fun transitionTransactionStatus(
         profile: GatewayProfile,
         tx: GatewayTransaction,
         newStatus: TransactionStatus
@@ -588,7 +588,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun createPaymentLink(
+    override suspend fun createPaymentLink(
         profile: GatewayProfile,
         title: String,
         description: String,
@@ -649,7 +649,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun togglePaymentLinkStatus(link: PaymentLink): Result<Unit> {
+    override suspend fun togglePaymentLinkStatus(link: PaymentLink): Result<Unit> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/paymentLinks/${link.id}"
         return try {
@@ -675,7 +675,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun deletePaymentLink(linkId: String): Result<Unit> {
+    override suspend fun deletePaymentLink(linkId: String): Result<Unit> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/paymentLinks/$linkId"
         return try {
@@ -691,7 +691,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun recordLinkCheckout(
+    override suspend fun recordLinkCheckout(
         profile: GatewayProfile,
         link: PaymentLink,
         payerName: String,
@@ -785,7 +785,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun updateGatewayConfig(
+    override suspend fun updateGatewayConfig(
         merchantName: String,
         currency: GatewayCurrency,
         environment: GatewayEnvironment,
@@ -824,7 +824,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun rotatePublishableKey(environment: GatewayEnvironment): Result<String> {
+    override suspend fun rotatePublishableKey(environment: GatewayEnvironment): Result<String> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/profile/gateway"
         return try {
@@ -845,10 +845,10 @@ class PayGateRepository(
         }
     }
 
-    suspend fun requestPayout(
+    override suspend fun requestPayout(
         profile: GatewayProfile,
         amountCents: Long,
-        destinationLabelOverride: String? = null
+        destinationLabelOverride: String?
     ): Result<PayoutRecord> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/payouts"
@@ -906,7 +906,7 @@ class PayGateRepository(
         }
     }
 
-    suspend fun markPayoutCompleted(payout: PayoutRecord): Result<Unit> {
+    override suspend fun markPayoutCompleted(payout: PayoutRecord): Result<Unit> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/payouts/${payout.id}"
         return try {
