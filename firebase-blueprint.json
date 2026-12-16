@@ -1,0 +1,153 @@
+{
+  "entities": {
+    "GatewayProfile": {
+      "title": "GatewayProfile",
+      "description": "Personal payment gateway merchant configuration, balances, and developer credentials.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the gateway owner." },
+        "merchantName": { "type": "string", "description": "Display name shown on checkout receipts and payment links." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED"], "description": "Default settlement currency." },
+        "environment": { "type": "string", "enum": ["SANDBOX", "LIVE"], "description": "Active gateway operating mode." },
+        "feeBasisPoints": { "type": "integer", "description": "Gateway fee in basis points (e.g., 290 = 2.9%)." },
+        "fixedFeeCents": { "type": "integer", "description": "Fixed per-transaction fee in minor units." },
+        "settledBalanceCents": { "type": "integer", "description": "Available settled balance in minor units." },
+        "pendingBalanceCents": { "type": "integer", "description": "Authorized or pending funds awaiting capture." },
+        "payoutAccountLabel": { "type": "string", "description": "Masked destination label for bank or instant card payouts." },
+        "webhookUrl": { "type": "string", "description": "Optional HTTPS endpoint for gateway event webhooks." },
+        "publishableKey": { "type": "string", "description": "Personal gateway publishable key identifier." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on profile creation (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on last update (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "merchantName",
+        "currency",
+        "environment",
+        "feeBasisPoints",
+        "fixedFeeCents",
+        "settledBalanceCents",
+        "pendingBalanceCents",
+        "payoutAccountLabel",
+        "webhookUrl",
+        "publishableKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GatewayTransaction": {
+      "title": "GatewayTransaction",
+      "description": "Immutable financial ledger record of a charge, authorization, refund, or declined attempt.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the gateway owner." },
+        "referenceCode": { "type": "string", "description": "Unique human-readable gateway reference code." },
+        "customerName": { "type": "string", "description": "Payer or customer display name." },
+        "customerEmail": { "type": "string", "description": "Optional payer receipt email." },
+        "description": { "type": "string", "description": "Charge memo or line-item summary." },
+        "amountCents": { "type": "integer", "description": "Gross charge amount in minor currency units." },
+        "feeCents": { "type": "integer", "description": "Calculated gateway fee in minor currency units." },
+        "netCents": { "type": "integer", "description": "Net merchant proceeds in minor currency units." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED"] },
+        "method": { "type": "string", "enum": ["CARD", "QR_LINK", "BANK_ACH", "TERMINAL"] },
+        "status": { "type": "string", "enum": ["SETTLED", "AUTHORIZED", "PENDING", "REFUNDED", "DECLINED", "VOIDED"] },
+        "environment": { "type": "string", "enum": ["SANDBOX", "LIVE"] },
+        "paymentLinkId": { "type": "string", "description": "Optional PaymentLink document ID if paid via link." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "referenceCode",
+        "customerName",
+        "customerEmail",
+        "description",
+        "amountCents",
+        "feeCents",
+        "netCents",
+        "currency",
+        "method",
+        "status",
+        "environment",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentLink": {
+      "title": "PaymentLink",
+      "description": "Shareable personal checkout link and QR payment request.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the link creator." },
+        "title": { "type": "string", "description": "Checkout link title." },
+        "description": { "type": "string", "description": "Optional checkout instructions or invoice memo." },
+        "amountCents": { "type": "integer", "description": "Requested payment amount in minor currency units." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED"] },
+        "slug": { "type": "string", "description": "URL-safe identifier slug for the payment link." },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAUSED", "COMPLETED"] },
+        "reusable": { "type": "boolean", "description": "Whether multiple payments can be accepted on this link." },
+        "paidCount": { "type": "integer", "description": "Total completed checkouts through this link." },
+        "totalCollectedCents": { "type": "integer", "description": "Cumulative gross volume collected via this link." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "title",
+        "description",
+        "amountCents",
+        "currency",
+        "slug",
+        "status",
+        "reusable",
+        "paidCount",
+        "totalCollectedCents",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PayoutRecord": {
+      "title": "PayoutRecord",
+      "description": "Withdrawal settlement transfer from gateway balance to payout destination.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the gateway owner." },
+        "amountCents": { "type": "integer", "description": "Payout amount in minor currency units." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED"] },
+        "destinationLabel": { "type": "string", "description": "Masked destination account label." },
+        "referenceCode": { "type": "string", "description": "Payout batch reference code." },
+        "status": { "type": "string", "enum": ["PROCESSING", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "amountCents",
+        "currency",
+        "destinationLabel",
+        "referenceCode",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/GatewayProfile" },
+      "description": "User-scoped gateway profile and settlement balances (document ID: gateway)."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/GatewayTransaction" },
+      "description": "User-scoped payment transaction ledger."
+    },
+    "/users/{userId}/paymentLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/PaymentLink" },
+      "description": "User-scoped shareable payment links and QR checkout definitions."
+    },
+    "/users/{userId}/payouts/{payoutId}": {
+      "schema": { "$ref": "#/entities/PayoutRecord" },
+      "description": "User-scoped payout and settlement withdrawal records."
+    }
+  }
+}

@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">PayGate</string>
+    <string name="sign_in_title">Your Personal Payment Gateway</string>
+    <string name="sign_in_subtitle">Accept card and QR payments, launch checkout links, capture authorizations, and track live settlements in one place.</string>
+    <string name="sign_in_google_cta">Sign in with Google</string>
+    <string name="nav_overview">Overview</string>
+    <string name="nav_collect">Collect</string>
+    <string name="nav_ledger">Ledger</string>
+    <string name="nav_gateway">Gateway</string>
+    <string name="mode_sandbox">SANDBOX</string>
+    <string name="mode_live">LIVE</string>
+    <string name="action_charge">Charge</string>
+    <string name="action_new_link">New Link</string>
+    <string name="action_payout">Payout</string>
+    <string name="action_sign_out">Sign Out</string>
+</resources>

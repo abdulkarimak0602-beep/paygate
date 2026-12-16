@@ -1,0 +1,247 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCurrency(c) {
+      return c is string && c in ['USD', 'EUR', 'GBP', 'AED'];
+    }
+
+    function isValidEnvironment(env) {
+      return env is string && env in ['SANDBOX', 'LIVE'];
+    }
+
+    function isValidGatewayProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.merchantName is string && data.merchantName.size() >= 1 && data.merchantName.size() <= 80 &&
+             isValidCurrency(data.currency) &&
+             isValidEnvironment(data.environment) &&
+             data.feeBasisPoints is int && data.feeBasisPoints >= 0 && data.feeBasisPoints <= 1000 &&
+             data.fixedFeeCents is int && data.fixedFeeCents >= 0 && data.fixedFeeCents <= 500 &&
+             data.settledBalanceCents is int && data.settledBalanceCents >= 0 && data.settledBalanceCents <= 1000000000 &&
+             data.pendingBalanceCents is int && data.pendingBalanceCents >= 0 && data.pendingBalanceCents <= 1000000000 &&
+             data.payoutAccountLabel is string && data.payoutAccountLabel.size() <= 80 &&
+             data.webhookUrl is string && data.webhookUrl.size() <= 300 &&
+             data.publishableKey is string && data.publishableKey.size() >= 8 && data.publishableKey.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.referenceCode is string && data.referenceCode.size() >= 4 && data.referenceCode.size() <= 32 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+             data.customerEmail is string && data.customerEmail.size() <= 120 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 140 &&
+             data.amountCents is int && data.amountCents >= 1 && data.amountCents <= 100000000 &&
+             data.feeCents is int && data.feeCents >= 0 && data.feeCents <= 10000000 &&
+             data.netCents is int && data.netCents >= 0 && data.netCents <= 100000000 &&
+             isValidCurrency(data.currency) &&
+             data.method is string && data.method in ['CARD', 'QR_LINK', 'BANK_ACH', 'TERMINAL'] &&
+             data.status is string && data.status in ['SETTLED', 'AUTHORIZED', 'PENDING', 'REFUNDED', 'DECLINED', 'VOIDED'] &&
+             isValidEnvironment(data.environment) &&
+             (!('paymentLinkId' in data) || (data.paymentLinkId is string && data.paymentLinkId.size() >= 1 && data.paymentLinkId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTransactionTransition(oldStatus, newStatus) {
+      return (oldStatus == 'AUTHORIZED' && newStatus in ['SETTLED', 'VOIDED']) ||
+             (oldStatus == 'PENDING' && newStatus in ['SETTLED', 'DECLINED']) ||
+             (oldStatus == 'SETTLED' && newStatus == 'REFUNDED');
+    }
+
+    function isValidPaymentLink(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.description is string && data.description.size() <= 200 &&
+             data.amountCents is int && data.amountCents >= 1 && data.amountCents <= 100000000 &&
+             isValidCurrency(data.currency) &&
+             data.slug is string && data.slug.size() >= 3 && data.slug.size() <= 40 && data.slug.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.status is string && data.status in ['ACTIVE', 'PAUSED', 'COMPLETED'] &&
+             data.reusable is bool &&
+             data.paidCount is int && data.paidCount >= 0 && data.paidCount <= 1000000 &&
+             data.totalCollectedCents is int && data.totalCollectedCents >= 0 && data.totalCollectedCents <= 1000000000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPayout(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.amountCents is int && data.amountCents >= 1 && data.amountCents <= 100000000 &&
+             isValidCurrency(data.currency) &&
+             data.destinationLabel is string && data.destinationLabel.size() >= 1 && data.destinationLabel.size() <= 80 &&
+             data.referenceCode is string && data.referenceCode.size() >= 4 && data.referenceCode.size() <= 32 &&
+             data.status is string && data.status in ['PROCESSING', 'COMPLETED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Gateway Profile (/users/{userId}/profile/{profileId})
+    match /users/{userId}/profile/{profileId} {
+      allow get: if isOwner(userId) && isValidId(profileId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(profileId) &&
+                       profileId == 'gateway' &&
+                       incoming().keys().hasAll([
+                         'userId', 'merchantName', 'currency', 'environment',
+                         'feeBasisPoints', 'fixedFeeCents', 'settledBalanceCents',
+                         'pendingBalanceCents', 'payoutAccountLabel', 'webhookUrl',
+                         'publishableKey', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'merchantName', 'currency', 'environment',
+                         'feeBasisPoints', 'fixedFeeCents', 'settledBalanceCents',
+                         'pendingBalanceCents', 'payoutAccountLabel', 'webhookUrl',
+                         'publishableKey', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidGatewayProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(profileId) &&
+                       profileId == 'gateway' &&
+                       isValidGatewayProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'merchantName', 'currency', 'environment',
+                         'feeBasisPoints', 'fixedFeeCents', 'settledBalanceCents',
+                         'pendingBalanceCents', 'payoutAccountLabel', 'webhookUrl',
+                         'publishableKey', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+
+    // Transactions Ledger (/users/{userId}/transactions/{txId})
+    match /users/{userId}/transactions/{txId} {
+      allow get: if isOwner(userId) && isValidId(txId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(txId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'referenceCode', 'customerName', 'customerEmail',
+                         'description', 'amountCents', 'feeCents', 'netCents',
+                         'currency', 'method', 'status', 'environment',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'referenceCode', 'customerName', 'customerEmail',
+                         'description', 'amountCents', 'feeCents', 'netCents',
+                         'currency', 'method', 'status', 'environment',
+                         'paymentLinkId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTransaction(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(txId) &&
+                       isValidTransaction(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                       isValidTransactionTransition(existing().status, incoming().status);
+
+      allow delete: if false;
+    }
+
+    // Payment Links (/users/{userId}/paymentLinks/{linkId})
+    match /users/{userId}/paymentLinks/{linkId} {
+      allow get: if isOwner(userId) && isValidId(linkId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(linkId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'description', 'amountCents', 'currency',
+                         'slug', 'status', 'reusable', 'paidCount', 'totalCollectedCents',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'description', 'amountCents', 'currency',
+                         'slug', 'status', 'reusable', 'paidCount', 'totalCollectedCents',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().paidCount == 0 &&
+                       incoming().totalCollectedCents == 0 &&
+                       isValidPaymentLink(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(linkId) &&
+                       isValidPaymentLink(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Update link metadata / pause / resume
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'description', 'status', 'reusable', 'updatedAt'
+                         ]) ||
+                         // Action: Record payment checkout against link
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'paidCount', 'totalCollectedCents', 'status', 'updatedAt'
+                           ]) &&
+                           incoming().paidCount == existing().paidCount + 1 &&
+                           incoming().totalCollectedCents >= existing().totalCollectedCents
+                         )
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(linkId);
+    }
+
+    // Payout Records (/users/{userId}/payouts/{payoutId})
+    match /users/{userId}/payouts/{payoutId} {
+      allow get: if isOwner(userId) && isValidId(payoutId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(payoutId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'amountCents', 'currency', 'destinationLabel',
+                         'referenceCode', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'amountCents', 'currency', 'destinationLabel',
+                         'referenceCode', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPayout(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(payoutId) &&
+                       isValidPayout(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       existing().status == 'PROCESSING' &&
+                       incoming().status == 'COMPLETED' &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if false;
+    }
+  }
+}
