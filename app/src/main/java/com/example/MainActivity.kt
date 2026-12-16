@@ -81,6 +81,7 @@ import com.example.ui.theme.PayGateTheme
 import com.example.viewmodel.PayGateViewModel
 import com.example.viewmodel.UiState
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -119,6 +120,30 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
+    val context = LocalContext.current
+    val isFirebaseConfigured = remember(context) { FirebaseApp.getApps(context).isNotEmpty() }
+    if (!isFirebaseConfigured) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                tonalElevation = 2.dp
+            ) {
+                Text(
+                    text = "Firebase configuration (google-services.json) is not included in this build. Download the APK from AI Studio Settings -> Generate APK, or add GOOGLE_SERVICES_JSON_BASE64 and DEBUG_KEYSTORE_BASE64 secrets to your GitHub workflow.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(20.dp)
+                )
+            }
+        }
+        return
+    }
+
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
