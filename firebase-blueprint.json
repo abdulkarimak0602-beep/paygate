@@ -7,13 +7,13 @@
       "properties": {
         "userId": { "type": "string", "description": "Firebase Auth UID of the gateway owner." },
         "merchantName": { "type": "string", "description": "Display name shown on checkout receipts and payment links." },
-        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED"], "description": "Default settlement currency." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED", "BDT"], "description": "Default settlement currency." },
         "environment": { "type": "string", "enum": ["SANDBOX", "LIVE"], "description": "Active gateway operating mode." },
         "feeBasisPoints": { "type": "integer", "description": "Gateway fee in basis points (e.g., 290 = 2.9%)." },
         "fixedFeeCents": { "type": "integer", "description": "Fixed per-transaction fee in minor units." },
         "settledBalanceCents": { "type": "integer", "description": "Available settled balance in minor units." },
         "pendingBalanceCents": { "type": "integer", "description": "Authorized or pending funds awaiting capture." },
-        "payoutAccountLabel": { "type": "string", "description": "Masked destination label for bank or instant card payouts." },
+        "payoutAccountLabel": { "type": "string", "description": "Masked destination label for Bangladeshi bank or payout destination." },
         "webhookUrl": { "type": "string", "description": "Optional HTTPS endpoint for gateway event webhooks." },
         "publishableKey": { "type": "string", "description": "Personal gateway publishable key identifier." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on profile creation (FieldValue.serverTimestamp())." },
@@ -35,6 +35,35 @@
         "updatedAt"
       ]
     },
+    "BankAccount": {
+      "title": "BankAccount",
+      "description": "Bangladeshi receiving bank account for merchant settlements and withdrawals.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the account owner." },
+        "bankName": { "type": "string", "description": "Bangladeshi commercial bank name." },
+        "branchName": { "type": "string", "description": "Bank branch name and city." },
+        "routingNumber": { "type": "string", "description": "9-digit Bangladesh Bank routing number." },
+        "accountHolderName": { "type": "string", "description": "Registered bank account holder name." },
+        "accountNumber": { "type": "string", "description": "Bank account number." },
+        "accountType": { "type": "string", "enum": ["SAVINGS", "CURRENT", "MERCHANT"], "description": "Bank account classification." },
+        "primaryAccount": { "type": "boolean", "description": "Whether this is the default payout destination." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "bankName",
+        "branchName",
+        "routingNumber",
+        "accountHolderName",
+        "accountNumber",
+        "accountType",
+        "primaryAccount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "GatewayTransaction": {
       "title": "GatewayTransaction",
       "description": "Immutable financial ledger record of a charge, authorization, refund, or declined attempt.",
@@ -43,13 +72,14 @@
         "userId": { "type": "string", "description": "Firebase Auth UID of the gateway owner." },
         "referenceCode": { "type": "string", "description": "Unique human-readable gateway reference code." },
         "customerName": { "type": "string", "description": "Payer or customer display name." },
-        "customerEmail": { "type": "string", "description": "Optional payer receipt email." },
+        "customerEmail": { "type": "string", "description": "Optional payer receipt email or phone." },
         "description": { "type": "string", "description": "Charge memo or line-item summary." },
         "amountCents": { "type": "integer", "description": "Gross charge amount in minor currency units." },
         "feeCents": { "type": "integer", "description": "Calculated gateway fee in minor currency units." },
         "netCents": { "type": "integer", "description": "Net merchant proceeds in minor currency units." },
-        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED"] },
-        "method": { "type": "string", "enum": ["CARD", "QR_LINK", "BANK_ACH", "TERMINAL"] },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED", "BDT"] },
+        "method": { "type": "string", "enum": ["CARD", "QR_LINK", "BANK_ACH", "TERMINAL", "BD_MFS", "BD_BANK_WALLET", "BD_BANK_ACCOUNT", "BD_BANGLA_QR", "BD_PAYMENT_SYSTEM"] },
+        "paymentProvider": { "type": "string", "description": "Specific payment rail or provider (e.g. bKash, Nagad, NexusPay, BRAC Bank, BanglaQR)." },
         "status": { "type": "string", "enum": ["SETTLED", "AUTHORIZED", "PENDING", "REFUNDED", "DECLINED", "VOIDED"] },
         "environment": { "type": "string", "enum": ["SANDBOX", "LIVE"] },
         "paymentLinkId": { "type": "string", "description": "Optional PaymentLink document ID if paid via link." },
@@ -75,17 +105,18 @@
     },
     "PaymentLink": {
       "title": "PaymentLink",
-      "description": "Shareable personal checkout link and QR payment request.",
+      "description": "Shareable personal checkout link and QR payment request with Bangladesh payment channel configuration.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Firebase Auth UID of the link creator." },
         "title": { "type": "string", "description": "Checkout link title." },
         "description": { "type": "string", "description": "Optional checkout instructions or invoice memo." },
         "amountCents": { "type": "integer", "description": "Requested payment amount in minor currency units." },
-        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED"] },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED", "BDT"] },
         "slug": { "type": "string", "description": "URL-safe identifier slug for the payment link." },
         "status": { "type": "string", "enum": ["ACTIVE", "PAUSED", "COMPLETED"] },
         "reusable": { "type": "boolean", "description": "Whether multiple payments can be accepted on this link." },
+        "acceptedChannels": { "type": "array", "description": "Enabled customer payment categories (e.g. BD_MFS, BD_BANK_WALLET, BD_BANK_ACCOUNT, BD_PAYMENT_SYSTEM)." },
         "paidCount": { "type": "integer", "description": "Total completed checkouts through this link." },
         "totalCollectedCents": { "type": "integer", "description": "Cumulative gross volume collected via this link." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
@@ -108,13 +139,13 @@
     },
     "PayoutRecord": {
       "title": "PayoutRecord",
-      "description": "Withdrawal settlement transfer from gateway balance to payout destination.",
+      "description": "Withdrawal settlement transfer from gateway balance to Bangladeshi bank account or payout destination.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Firebase Auth UID of the gateway owner." },
         "amountCents": { "type": "integer", "description": "Payout amount in minor currency units." },
-        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED"] },
-        "destinationLabel": { "type": "string", "description": "Masked destination account label." },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED", "BDT"] },
+        "destinationLabel": { "type": "string", "description": "Masked destination bank account label." },
         "referenceCode": { "type": "string", "description": "Payout batch reference code." },
         "status": { "type": "string", "enum": ["PROCESSING", "COMPLETED"] },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
@@ -136,6 +167,10 @@
     "/users/{userId}/profile/{profileId}": {
       "schema": { "$ref": "#/entities/GatewayProfile" },
       "description": "User-scoped gateway profile and settlement balances (document ID: gateway)."
+    },
+    "/users/{userId}/bankAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/BankAccount" },
+      "description": "User-scoped Bangladeshi receiving bank accounts for payouts."
     },
     "/users/{userId}/transactions/{txId}": {
       "schema": { "$ref": "#/entities/GatewayTransaction" },

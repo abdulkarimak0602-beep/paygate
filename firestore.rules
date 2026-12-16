@@ -28,7 +28,7 @@ service cloud.firestore {
     }
 
     function isValidCurrency(c) {
-      return c is string && c in ['USD', 'EUR', 'GBP', 'AED'];
+      return c is string && c in ['USD', 'EUR', 'GBP', 'AED', 'BDT'];
     }
 
     function isValidEnvironment(env) {
@@ -51,6 +51,19 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidBankAccount(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 80 &&
+             data.branchName is string && data.branchName.size() >= 2 && data.branchName.size() <= 80 &&
+             data.routingNumber is string && data.routingNumber.size() == 9 && data.routingNumber.matches('^[0-9]{9}$') &&
+             data.accountHolderName is string && data.accountHolderName.size() >= 2 && data.accountHolderName.size() <= 80 &&
+             data.accountNumber is string && data.accountNumber.size() >= 6 && data.accountNumber.size() <= 24 && data.accountNumber.matches('^[0-9\\-]+$') &&
+             data.accountType is string && data.accountType in ['SAVINGS', 'CURRENT', 'MERCHANT'] &&
+             data.primaryAccount is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     function isValidTransaction(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.referenceCode is string && data.referenceCode.size() >= 4 && data.referenceCode.size() <= 32 &&
@@ -61,7 +74,8 @@ service cloud.firestore {
              data.feeCents is int && data.feeCents >= 0 && data.feeCents <= 10000000 &&
              data.netCents is int && data.netCents >= 0 && data.netCents <= 100000000 &&
              isValidCurrency(data.currency) &&
-             data.method is string && data.method in ['CARD', 'QR_LINK', 'BANK_ACH', 'TERMINAL'] &&
+             data.method is string && data.method in ['CARD', 'QR_LINK', 'BANK_ACH', 'TERMINAL', 'BD_MFS', 'BD_BANK_WALLET', 'BD_BANK_ACCOUNT', 'BD_BANGLA_QR', 'BD_PAYMENT_SYSTEM'] &&
+             (!('paymentProvider' in data) || (data.paymentProvider is string && data.paymentProvider.size() >= 1 && data.paymentProvider.size() <= 60)) &&
              data.status is string && data.status in ['SETTLED', 'AUTHORIZED', 'PENDING', 'REFUNDED', 'DECLINED', 'VOIDED'] &&
              isValidEnvironment(data.environment) &&
              (!('paymentLinkId' in data) || (data.paymentLinkId is string && data.paymentLinkId.size() >= 1 && data.paymentLinkId.size() <= 128)) &&
@@ -84,6 +98,7 @@ service cloud.firestore {
              data.slug is string && data.slug.size() >= 3 && data.slug.size() <= 40 && data.slug.matches('^[a-zA-Z0-9_\\-]+$') &&
              data.status is string && data.status in ['ACTIVE', 'PAUSED', 'COMPLETED'] &&
              data.reusable is bool &&
+             (!('acceptedChannels' in data) || (data.acceptedChannels is list && data.acceptedChannels.size() <= 8 && (data.acceptedChannels.size() == 0 || data.acceptedChannels[0] is string))) &&
              data.paidCount is int && data.paidCount >= 0 && data.paidCount <= 1000000 &&
              data.totalCollectedCents is int && data.totalCollectedCents >= 0 && data.totalCollectedCents <= 1000000000 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -139,6 +154,39 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Bangladeshi Receiving Bank Accounts (/users/{userId}/bankAccounts/{accountId})
+    match /users/{userId}/bankAccounts/{accountId} {
+      allow get: if isOwner(userId) && isValidId(accountId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(accountId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'bankName', 'branchName', 'routingNumber',
+                         'accountHolderName', 'accountNumber', 'accountType',
+                         'primaryAccount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'bankName', 'branchName', 'routingNumber',
+                         'accountHolderName', 'accountNumber', 'accountType',
+                         'primaryAccount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidBankAccount(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(accountId) &&
+                       isValidBankAccount(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'bankName', 'branchName', 'routingNumber',
+                         'accountHolderName', 'accountNumber', 'accountType',
+                         'primaryAccount', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(accountId);
+    }
+
     // Transactions Ledger (/users/{userId}/transactions/{txId})
     match /users/{userId}/transactions/{txId} {
       allow get: if isOwner(userId) && isValidId(txId);
@@ -155,7 +203,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'referenceCode', 'customerName', 'customerEmail',
                          'description', 'amountCents', 'feeCents', 'netCents',
-                         'currency', 'method', 'status', 'environment',
+                         'currency', 'method', 'paymentProvider', 'status', 'environment',
                          'paymentLinkId', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidTransaction(incoming(), userId);
@@ -185,8 +233,8 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'title', 'description', 'amountCents', 'currency',
-                         'slug', 'status', 'reusable', 'paidCount', 'totalCollectedCents',
-                         'createdAt', 'updatedAt'
+                         'slug', 'status', 'reusable', 'acceptedChannels', 'paidCount',
+                         'totalCollectedCents', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().paidCount == 0 &&
                        incoming().totalCollectedCents == 0 &&
@@ -200,7 +248,7 @@ service cloud.firestore {
                        (
                          // Action: Update link metadata / pause / resume
                          incoming().diff(existing()).affectedKeys().hasOnly([
-                           'title', 'description', 'status', 'reusable', 'updatedAt'
+                           'title', 'description', 'status', 'reusable', 'acceptedChannels', 'updatedAt'
                          ]) ||
                          // Action: Record payment checkout against link
                          (

@@ -2,6 +2,8 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.model.BankAccount
+import com.example.model.BankAccountType
 import com.example.model.GatewayCurrency
 import com.example.model.GatewayEnvironment
 import com.example.model.GatewayProfile
@@ -51,6 +53,9 @@ class PayGateRepository(
     private fun profileDocRef(uid: String) =
         db.collection("users").document(uid).collection("profile").document("gateway")
 
+    private fun bankAccountsCol(uid: String) =
+        db.collection("users").document(uid).collection("bankAccounts")
+
     private fun transactionsCol(uid: String) =
         db.collection("users").document(uid).collection("transactions")
 
@@ -82,6 +87,34 @@ class PayGateRepository(
                     val exceptionToLog = firestoreError ?: (error as? Exception)
                     if (exceptionToLog != null && auth.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.GET, docRef.path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeBankAccounts(userId: String): Flow<List<BankAccount>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch" }
+        val path = "users/$uid/bankAccounts"
+        emitAll(
+            bankAccountsCol(uid)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        BankAccount::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
                 }
@@ -185,13 +218,13 @@ class PayGateRepository(
                 val payload = mapOf(
                     "userId" to activeUid,
                     "merchantName" to safeName,
-                    "currency" to GatewayCurrency.USD.name,
+                    "currency" to GatewayCurrency.BDT.name,
                     "environment" to GatewayEnvironment.SANDBOX.name,
-                    "feeBasisPoints" to 290L,
-                    "fixedFeeCents" to 30L,
+                    "feeBasisPoints" to 185L,
+                    "fixedFeeCents" to 0L,
                     "settledBalanceCents" to 0L,
                     "pendingBalanceCents" to 0L,
-                    "payoutAccountLabel" to "Checking •••• 4821",
+                    "payoutAccountLabel" to "No Bangladeshi bank linked",
                     "webhookUrl" to "",
                     "publishableKey" to key,
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -208,6 +241,185 @@ class PayGateRepository(
         }
     }
 
+    suspend fun addBangladeshiBankAccount(
+        existingAccounts: List<BankAccount>,
+        bankName: String,
+        branchName: String,
+        routingNumber: String,
+        accountHolderName: String,
+        accountNumber: String,
+        accountType: BankAccountType,
+        setAsPrimary: Boolean
+    ): Result<BankAccount> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/bankAccounts"
+        return try {
+            val activeUid = requireUserId()
+            val cleanBank = bankName.trim().take(80)
+            val cleanBranch = branchName.trim().take(80)
+            val cleanRouting = routingNumber.trim()
+            val cleanHolder = accountHolderName.trim().take(80)
+            val cleanAccNum = accountNumber.trim()
+
+            require(cleanBank.length >= 2) { "Bank name is required" }
+            require(cleanBranch.length >= 2) { "Branch name is required" }
+            require(cleanRouting.matches(Regex("^[0-9]{9}$"))) { "Bangladesh Bank routing number must be 9 digits" }
+            require(cleanHolder.length >= 2) { "Account holder name is required" }
+            require(cleanAccNum.matches(Regex("^[0-9\\-]{6,24}$"))) { "Account number must be 6-24 digits" }
+
+            val makePrimary = setAsPrimary || existingAccounts.isEmpty()
+            val docRef = bankAccountsCol(activeUid).document()
+            val profileRef = profileDocRef(activeUid)
+
+            val newAccount = BankAccount(
+                id = docRef.id,
+                userId = activeUid,
+                bankName = cleanBank,
+                branchName = cleanBranch,
+                routingNumber = cleanRouting,
+                accountHolderName = cleanHolder,
+                accountNumber = cleanAccNum,
+                accountType = accountType.name,
+                primaryAccount = makePrimary
+            )
+
+            val payload = mapOf(
+                "userId" to activeUid,
+                "bankName" to cleanBank,
+                "branchName" to cleanBranch,
+                "routingNumber" to cleanRouting,
+                "accountHolderName" to cleanHolder,
+                "accountNumber" to cleanAccNum,
+                "accountType" to accountType.name,
+                "primaryAccount" to makePrimary,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+
+            db.runBatch { batch ->
+                if (makePrimary) {
+                    existingAccounts.filter { it.primaryAccount && it.id.isNotBlank() }.forEach { oldPrimary ->
+                        batch.update(
+                            bankAccountsCol(activeUid).document(oldPrimary.id),
+                            mapOf(
+                                "primaryAccount" to false,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                    batch.update(
+                        profileRef,
+                        mapOf(
+                            "payoutAccountLabel" to newAccount.maskedLabel().take(80),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.set(docRef, payload)
+            }.await()
+
+            Result.success(newAccount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setPrimaryBankAccount(
+        account: BankAccount,
+        existingAccounts: List<BankAccount>
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/bankAccounts/${account.id}"
+        return try {
+            val activeUid = requireUserId()
+            require(account.id.isNotBlank()) { "Bank account ID required" }
+
+            db.runBatch { batch ->
+                existingAccounts.filter { it.primaryAccount && it.id != account.id && it.id.isNotBlank() }.forEach { old ->
+                    batch.update(
+                        bankAccountsCol(activeUid).document(old.id),
+                        mapOf(
+                            "primaryAccount" to false,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.update(
+                    bankAccountsCol(activeUid).document(account.id),
+                    mapOf(
+                        "primaryAccount" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.update(
+                    profileDocRef(activeUid),
+                    mapOf(
+                        "payoutAccountLabel" to account.maskedLabel().take(80),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBankAccount(
+        account: BankAccount,
+        remainingAccounts: List<BankAccount>
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/bankAccounts/${account.id}"
+        return try {
+            val activeUid = requireUserId()
+            require(account.id.isNotBlank()) { "Bank account ID required" }
+            val nextPrimary = remainingAccounts.firstOrNull { it.id != account.id }
+
+            db.runBatch { batch ->
+                batch.delete(bankAccountsCol(activeUid).document(account.id))
+                if (account.primaryAccount) {
+                    if (nextPrimary != null && nextPrimary.id.isNotBlank()) {
+                        batch.update(
+                            bankAccountsCol(activeUid).document(nextPrimary.id),
+                            mapOf(
+                                "primaryAccount" to true,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        batch.update(
+                            profileDocRef(activeUid),
+                            mapOf(
+                                "payoutAccountLabel" to nextPrimary.maskedLabel().take(80),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    } else {
+                        batch.update(
+                            profileDocRef(activeUid),
+                            mapOf(
+                                "payoutAccountLabel" to "No Bangladeshi bank linked",
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun processTerminalCharge(
         profile: GatewayProfile,
         amountCents: Long,
@@ -215,16 +427,18 @@ class PayGateRepository(
         customerEmail: String,
         description: String,
         method: PaymentMethod,
+        paymentProvider: String?,
         targetStatus: TransactionStatus
     ): Result<GatewayTransaction> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/transactions"
         return try {
             val activeUid = requireUserId()
-            require(amountCents in 1L..100_000_000L) { "Amount must be between \$0.01 and \$1,000,000.00" }
+            require(amountCents in 1L..100_000_000L) { "Amount must be between 0.01 and 1,000,000.00" }
             val cleanCustomer = customerName.trim().ifBlank { "Walk-in Customer" }.take(80)
             val cleanEmail = customerEmail.trim().take(120)
-            val cleanDesc = description.trim().ifBlank { "Terminal Payment" }.take(140)
+            val cleanDesc = description.trim().ifBlank { "Gateway Payment" }.take(140)
+            val cleanProvider = paymentProvider?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
             require(targetStatus in listOf(TransactionStatus.SETTLED, TransactionStatus.AUTHORIZED, TransactionStatus.PENDING, TransactionStatus.DECLINED)) {
                 "Invalid initial charge status"
             }
@@ -248,11 +462,12 @@ class PayGateRepository(
                 "netCents" to netCents,
                 "currency" to profile.currency,
                 "method" to method.name,
+                "paymentProvider" to cleanProvider,
                 "status" to targetStatus.name,
                 "environment" to profile.environment,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
-            )
+            ).filterValues { it != null } as Map<String, Any>
 
             db.runBatch { batch ->
                 batch.set(txRef, txPayload)
@@ -292,6 +507,7 @@ class PayGateRepository(
                     netCents = netCents,
                     currency = profile.currency,
                     method = method.name,
+                    paymentProvider = cleanProvider,
                     status = targetStatus.name,
                     environment = profile.environment
                 )
@@ -377,7 +593,8 @@ class PayGateRepository(
         title: String,
         description: String,
         amountCents: Long,
-        reusable: Boolean
+        reusable: Boolean,
+        acceptedChannels: List<PaymentMethod>
     ): Result<PaymentLink> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/paymentLinks"
@@ -388,6 +605,10 @@ class PayGateRepository(
             val cleanDesc = description.trim().take(200)
             require(amountCents in 1L..100_000_000L) { "Amount must be positive" }
             val slug = buildSafeSlug(cleanTitle)
+            val channelNames = acceptedChannels
+                .ifEmpty { PaymentMethod.bangladeshCustomerOptions }
+                .take(8)
+                .map { it.name }
 
             val docRef = paymentLinksCol(activeUid).document()
             val payload = mapOf(
@@ -399,6 +620,7 @@ class PayGateRepository(
                 "slug" to slug,
                 "status" to PaymentLinkStatus.ACTIVE.name,
                 "reusable" to reusable,
+                "acceptedChannels" to channelNames,
                 "paidCount" to 0L,
                 "totalCollectedCents" to 0L,
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -415,7 +637,8 @@ class PayGateRepository(
                     currency = profile.currency,
                     slug = slug,
                     status = PaymentLinkStatus.ACTIVE.name,
-                    reusable = reusable
+                    reusable = reusable,
+                    acceptedChannels = channelNames
                 )
             )
         } catch (e: CancellationException) {
@@ -472,7 +695,9 @@ class PayGateRepository(
         profile: GatewayProfile,
         link: PaymentLink,
         payerName: String,
-        payerEmail: String
+        payerEmail: String,
+        method: PaymentMethod,
+        paymentProvider: String?
     ): Result<GatewayTransaction> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/paymentLinks/${link.id}"
@@ -483,6 +708,7 @@ class PayGateRepository(
 
             val cleanPayer = payerName.trim().ifBlank { "Link Checkout Customer" }.take(80)
             val cleanEmail = payerEmail.trim().take(120)
+            val cleanProvider = paymentProvider?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
             val feeCents = calculateFeeCents(link.amountCents, profile.feeBasisPoints, profile.fixedFeeCents)
             val netCents = (link.amountCents - feeCents).coerceAtLeast(0L)
             val refCode = generateRefCode("LNK")
@@ -501,13 +727,14 @@ class PayGateRepository(
                 "feeCents" to feeCents,
                 "netCents" to netCents,
                 "currency" to link.currency,
-                "method" to PaymentMethod.QR_LINK.name,
+                "method" to method.name,
+                "paymentProvider" to cleanProvider,
                 "status" to TransactionStatus.SETTLED.name,
                 "environment" to profile.environment,
                 "paymentLinkId" to link.id,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
-            )
+            ).filterValues { it != null } as Map<String, Any>
 
             val nextLinkStatus = if (link.reusable) PaymentLinkStatus.ACTIVE.name else PaymentLinkStatus.COMPLETED.name
 
@@ -543,7 +770,8 @@ class PayGateRepository(
                     feeCents = feeCents,
                     netCents = netCents,
                     currency = link.currency,
-                    method = PaymentMethod.QR_LINK.name,
+                    method = method.name,
+                    paymentProvider = cleanProvider,
                     status = TransactionStatus.SETTLED.name,
                     environment = profile.environment,
                     paymentLinkId = link.id
@@ -573,7 +801,7 @@ class PayGateRepository(
             val cleanName = merchantName.trim().take(80)
             require(cleanName.isNotEmpty()) { "Merchant name is required" }
             require(feeBasisPoints in 0L..1000L) { "Fee rate must be between 0% and 10%" }
-            require(fixedFeeCents in 0L..500L) { "Fixed fee must be between 0 and 500 cents" }
+            require(fixedFeeCents in 0L..500L) { "Fixed fee must be between 0 and 500 minor units" }
 
             profileDocRef(activeUid).update(
                 mapOf(
@@ -617,7 +845,11 @@ class PayGateRepository(
         }
     }
 
-    suspend fun requestPayout(profile: GatewayProfile, amountCents: Long): Result<PayoutRecord> {
+    suspend fun requestPayout(
+        profile: GatewayProfile,
+        amountCents: Long,
+        destinationLabelOverride: String? = null
+    ): Result<PayoutRecord> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/payouts"
         return try {
@@ -625,7 +857,10 @@ class PayGateRepository(
             require(amountCents in 1L..profile.settledBalanceCents) {
                 "Payout amount exceeds available settled balance"
             }
-            val dest = profile.payoutAccountLabel.trim().ifBlank { "Checking •••• 4821" }.take(80)
+            val dest = (destinationLabelOverride ?: profile.payoutAccountLabel)
+                .trim()
+                .ifBlank { "Bangladeshi Bank Account" }
+                .take(80)
             val refCode = generateRefCode("PO")
             val payoutRef = payoutsCol(activeUid).document()
             val profileRef = profileDocRef(activeUid)

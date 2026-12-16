@@ -19,10 +19,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -108,18 +111,24 @@ fun GatewayHeroCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = profile.merchantName,
                             style = MaterialTheme.typography.titleSmall,
-                            color = Color.White.copy(alpha = 0.8f)
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Available Settled Balance",
+                            text = "Settlement: ${profile.payoutAccountLabel}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.6f)
+                            color = Color.White.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+
+                    Spacer(Modifier.width(8.dp))
 
                     Surface(
                         color = if (isLive) HeroAccentEmerald.copy(alpha = 0.2f) else Color(0xFFF59E0B).copy(alpha = 0.2f),
@@ -400,9 +409,12 @@ fun TransactionRowCard(
     modifier: Modifier = Modifier
 ) {
     val methodIcon = when (tx.methodEnum) {
+        PaymentMethod.BD_MFS -> Icons.Default.PhoneAndroid
+        PaymentMethod.BD_BANK_WALLET -> Icons.Default.AccountBalanceWallet
+        PaymentMethod.BD_BANK_ACCOUNT, PaymentMethod.BANK_ACH -> Icons.Default.AccountBalance
+        PaymentMethod.BD_BANGLA_QR, PaymentMethod.QR_LINK -> Icons.Default.QrCode2
+        PaymentMethod.BD_PAYMENT_SYSTEM -> Icons.Default.Payments
         PaymentMethod.CARD -> Icons.Default.CreditCard
-        PaymentMethod.QR_LINK -> Icons.Default.QrCode2
-        PaymentMethod.BANK_ACH -> Icons.Default.AccountBalance
         PaymentMethod.TERMINAL -> Icons.Default.PointOfSale
     }
     val status = tx.statusEnum
@@ -411,6 +423,10 @@ fun TransactionRowCard(
         TransactionStatus.REFUNDED, TransactionStatus.DECLINED, TransactionStatus.VOIDED -> MaterialTheme.colorScheme.error
         TransactionStatus.AUTHORIZED, TransactionStatus.PENDING -> MaterialTheme.colorScheme.tertiary
     }
+    val railLabel = listOfNotNull(
+        tx.methodEnum.displayName,
+        tx.paymentProvider?.takeIf { it.isNotBlank() }
+    ).joinToString(" • ")
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -437,7 +453,7 @@ fun TransactionRowCard(
             ) {
                 Icon(
                     imageVector = methodIcon,
-                    contentDescription = tx.methodEnum.displayName,
+                    contentDescription = railLabel,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp)
                 )
@@ -455,7 +471,7 @@ fun TransactionRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${tx.referenceCode} • ${formatTimestamp(tx.createdAt)}",
+                    text = "$railLabel • ${formatTimestamp(tx.createdAt)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -636,10 +652,13 @@ fun TransactionDetailSheet(
                 ) {
                     ReceiptLine("Customer", tx.customerName)
                     if (tx.customerEmail.isNotBlank()) {
-                        ReceiptLine("Receipt Email", tx.customerEmail)
+                        ReceiptLine("Receipt Email / Phone", tx.customerEmail)
                     }
                     ReceiptLine("Description", tx.description)
-                    ReceiptLine("Method", tx.methodEnum.displayName)
+                    ReceiptLine("Payment Channel", tx.methodEnum.displayName)
+                    if (!tx.paymentProvider.isNullOrBlank()) {
+                        ReceiptLine("Provider / Bank", tx.paymentProvider)
+                    }
                     ReceiptLine("Environment", tx.environmentEnum.label)
                     ReceiptLine("Timestamp", formatTimestamp(tx.createdAt))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

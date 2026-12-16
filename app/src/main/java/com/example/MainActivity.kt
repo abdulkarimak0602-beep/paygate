@@ -68,6 +68,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.auth.AuthScreen
 import com.example.auth.signOut
 import com.example.data.PayGateRepository
+import com.example.model.BankAccount
 import com.example.model.GatewayProfile
 import com.example.model.GatewayTransaction
 import com.example.model.PaymentLink
@@ -176,6 +177,7 @@ fun PayGateShell(
     )
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
+    val bankAccountsState by viewModel.bankAccountsState.collectAsStateWithLifecycle()
     val transactionsState by viewModel.transactionsState.collectAsStateWithLifecycle()
     val linksState by viewModel.paymentLinksState.collectAsStateWithLifecycle()
     val payoutsState by viewModel.payoutsState.collectAsStateWithLifecycle()
@@ -208,6 +210,7 @@ fun PayGateShell(
     }
 
     val profile: GatewayProfile? = (profileState as? UiState.Success)?.data
+    val bankAccounts: List<BankAccount> = (bankAccountsState as? UiState.Success)?.data ?: emptyList()
     val transactions: List<GatewayTransaction> = (transactionsState as? UiState.Success)?.data ?: emptyList()
     val paymentLinks: List<PaymentLink> = (linksState as? UiState.Success)?.data ?: emptyList()
     val payouts: List<PayoutRecord> = (payoutsState as? UiState.Success)?.data ?: emptyList()
@@ -328,7 +331,7 @@ fun PayGateShell(
                                         navigateTopLevel(ROUTE_COLLECT)
                                     },
                                     onNavigateToLinks = {
-                                        collectInitialTab = 1
+                                        collectInitialTab = 2
                                         navigateTopLevel(ROUTE_COLLECT)
                                     },
                                     onNavigateToPayouts = {
@@ -349,7 +352,7 @@ fun PayGateShell(
                                     initialTab = collectInitialTab,
                                     lastCreatedTransaction = lastCreatedTx,
                                     onDismissReceipt = { viewModel.clearLastCreatedTransaction() },
-                                    onProcessCharge = { amount, name, email, desc, method, status ->
+                                    onProcessCharge = { amount, name, email, desc, method, provider, status ->
                                         viewModel.processCharge(
                                             profile = activeProfile,
                                             amountCents = amount,
@@ -357,16 +360,17 @@ fun PayGateShell(
                                             customerEmail = email,
                                             description = desc,
                                             method = method,
+                                            paymentProvider = provider,
                                             targetStatus = status
                                         )
                                     },
-                                    onCreateLink = { title, desc, cents, reusable ->
-                                        viewModel.createPaymentLink(activeProfile, title, desc, cents, reusable)
+                                    onCreateLink = { title, desc, cents, reusable, channels ->
+                                        viewModel.createPaymentLink(activeProfile, title, desc, cents, reusable, channels)
                                     },
                                     onToggleLinkStatus = { link -> viewModel.togglePaymentLinkStatus(link) },
                                     onDeleteLink = { id -> viewModel.deletePaymentLink(id) },
-                                    onRecordLinkCheckout = { link, payerName, payerEmail ->
-                                        viewModel.recordLinkCheckout(activeProfile, link, payerName, payerEmail)
+                                    onRecordLinkCheckout = { link, payerName, payerEmail, method, provider ->
+                                        viewModel.recordLinkCheckout(activeProfile, link, payerName, payerEmail, method, provider)
                                     },
                                     onCopyMessage = { msg ->
                                         scope.launch { snackbarHostState.showSnackbar(msg) }
@@ -386,12 +390,33 @@ fun PayGateShell(
                             composable(ROUTE_GATEWAY) {
                                 GatewayScreen(
                                     profile = activeProfile,
+                                    bankAccounts = bankAccounts,
                                     payouts = payouts,
                                     userEmail = userEmail,
                                     isMutating = isMutating,
                                     openPayoutDialogInitially = openPayoutDialog,
                                     onConsumeOpenPayout = { openPayoutDialog = false },
-                                    onRequestPayout = { cents -> viewModel.requestPayout(activeProfile, cents) },
+                                    onAddBankAccount = { bank, branch, routing, holder, accNum, type, primary ->
+                                        viewModel.addBangladeshiBankAccount(
+                                            existingAccounts = bankAccounts,
+                                            bankName = bank,
+                                            branchName = branch,
+                                            routingNumber = routing,
+                                            accountHolderName = holder,
+                                            accountNumber = accNum,
+                                            accountType = type,
+                                            setAsPrimary = primary
+                                        )
+                                    },
+                                    onSetPrimaryBankAccount = { acc ->
+                                        viewModel.setPrimaryBankAccount(acc, bankAccounts)
+                                    },
+                                    onDeleteBankAccount = { acc ->
+                                        viewModel.deleteBankAccount(acc, bankAccounts)
+                                    },
+                                    onRequestPayout = { cents, destOverride ->
+                                        viewModel.requestPayout(activeProfile, cents, destOverride)
+                                    },
                                     onCompletePayout = { po -> viewModel.markPayoutCompleted(po) },
                                     onSaveConfig = { name, cur, env, bps, fix, dest, hook ->
                                         viewModel.updateGatewayConfig(name, cur, env, bps, fix, dest, hook)

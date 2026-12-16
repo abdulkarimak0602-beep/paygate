@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.PayGateRepository
+import com.example.model.BankAccount
+import com.example.model.BankAccountType
 import com.example.model.GatewayCurrency
 import com.example.model.GatewayEnvironment
 import com.example.model.GatewayProfile
@@ -55,6 +57,24 @@ class PayGateViewModel(
                 val rootError = firestoreError ?: error
                 Log.w(TAG, "Error observing profile", rootError)
                 emit(UiState.Error(rootError.message ?: "Failed to load gateway profile"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = UiState.Loading
+            )
+
+    val bankAccountsState: StateFlow<UiState<List<BankAccount>>> =
+        repository.observeBankAccounts(currentUserId)
+            .map<List<BankAccount>, UiState<List<BankAccount>>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing bank accounts", rootError)
+                emit(UiState.Error(rootError.message ?: "Failed to load bank accounts"))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -140,6 +160,7 @@ class PayGateViewModel(
         customerEmail: String,
         description: String,
         method: PaymentMethod,
+        paymentProvider: String?,
         targetStatus: TransactionStatus
     ) {
         viewModelScope.launch {
@@ -151,6 +172,7 @@ class PayGateViewModel(
                 customerEmail = customerEmail,
                 description = description,
                 method = method,
+                paymentProvider = paymentProvider,
                 targetStatus = targetStatus
             ).onSuccess { tx ->
                 _lastCreatedTransaction.value = tx
@@ -185,11 +207,12 @@ class PayGateViewModel(
         title: String,
         description: String,
         amountCents: Long,
-        reusable: Boolean
+        reusable: Boolean,
+        acceptedChannels: List<PaymentMethod>
     ) {
         viewModelScope.launch {
             _isMutating.value = true
-            repository.createPaymentLink(profile, title, description, amountCents, reusable)
+            repository.createPaymentLink(profile, title, description, amountCents, reusable, acceptedChannels)
                 .onSuccess { link ->
                     _feedbackMessage.value = "Payment link '${link.title}' created"
                 }
@@ -227,17 +250,75 @@ class PayGateViewModel(
         profile: GatewayProfile,
         link: PaymentLink,
         payerName: String,
-        payerEmail: String
+        payerEmail: String,
+        method: PaymentMethod,
+        paymentProvider: String?
     ) {
         viewModelScope.launch {
             _isMutating.value = true
-            repository.recordLinkCheckout(profile, link, payerName, payerEmail)
+            repository.recordLinkCheckout(profile, link, payerName, payerEmail, method, paymentProvider)
                 .onSuccess { tx ->
                     _lastCreatedTransaction.value = tx
                     _feedbackMessage.value = "Checkout paid (${tx.referenceCode})"
                 }
                 .onFailure { err ->
                     _feedbackMessage.value = err.localizedMessage ?: "Checkout failed"
+                }
+            _isMutating.value = false
+        }
+    }
+
+    fun addBangladeshiBankAccount(
+        existingAccounts: List<BankAccount>,
+        bankName: String,
+        branchName: String,
+        routingNumber: String,
+        accountHolderName: String,
+        accountNumber: String,
+        accountType: BankAccountType,
+        setAsPrimary: Boolean
+    ) {
+        viewModelScope.launch {
+            _isMutating.value = true
+            repository.addBangladeshiBankAccount(
+                existingAccounts = existingAccounts,
+                bankName = bankName,
+                branchName = branchName,
+                routingNumber = routingNumber,
+                accountHolderName = accountHolderName,
+                accountNumber = accountNumber,
+                accountType = accountType,
+                setAsPrimary = setAsPrimary
+            ).onSuccess { acc ->
+                _feedbackMessage.value = "Added ${acc.maskedLabel()}"
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Failed to add bank account"
+            }
+            _isMutating.value = false
+        }
+    }
+
+    fun setPrimaryBankAccount(account: BankAccount, existingAccounts: List<BankAccount>) {
+        viewModelScope.launch {
+            _isMutating.value = true
+            repository.setPrimaryBankAccount(account, existingAccounts)
+                .onSuccess {
+                    _feedbackMessage.value = "Receiving bank set to ${account.maskedLabel()}"
+                }
+                .onFailure { err ->
+                    _feedbackMessage.value = err.localizedMessage ?: "Could not update primary account"
+                }
+            _isMutating.value = false
+        }
+    }
+
+    fun deleteBankAccount(account: BankAccount, existingAccounts: List<BankAccount>) {
+        viewModelScope.launch {
+            _isMutating.value = true
+            repository.deleteBankAccount(account, existingAccounts)
+                .onSuccess { _feedbackMessage.value = "Bank account removed" }
+                .onFailure { err ->
+                    _feedbackMessage.value = err.localizedMessage ?: "Could not remove bank account"
                 }
             _isMutating.value = false
         }
@@ -300,12 +381,16 @@ class PayGateViewModel(
         }
     }
 
-    fun requestPayout(profile: GatewayProfile, amountCents: Long) {
+    fun requestPayout(
+        profile: GatewayProfile,
+        amountCents: Long,
+        destinationLabelOverride: String? = null
+    ) {
         viewModelScope.launch {
             _isMutating.value = true
-            repository.requestPayout(profile, amountCents)
+            repository.requestPayout(profile, amountCents, destinationLabelOverride)
                 .onSuccess { payout ->
-                    _feedbackMessage.value = "Payout ${payout.referenceCode} initiated"
+                    _feedbackMessage.value = "Payout ${payout.referenceCode} initiated to ${payout.destinationLabel}"
                 }
                 .onFailure { err ->
                     _feedbackMessage.value = err.localizedMessage ?: "Payout request failed"

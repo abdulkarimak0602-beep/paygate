@@ -315,3 +315,83 @@ test("PayoutRecord creation, completion transition, and delete prohibition", asy
 
   await assertFails(aliceDb.doc(`users/${ALICE_UID}/payouts/po_1`).delete());
 });
+
+test("Bangladeshi BankAccount CRUD, 9-digit routing validation, and cross-user isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+
+  // Reject invalid routing number (not 9 digits)
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/bankAccounts/ba_bad`).set({
+      userId: ALICE_UID,
+      bankName: "Dutch-Bangla Bank (DBBL)",
+      branchName: "Gulshan Branch, Dhaka",
+      routingNumber: "12345",
+      accountHolderName: "Abdul Karim",
+      accountNumber: "1151010048219",
+      accountType: "SAVINGS",
+      primaryAccount: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid Bangladeshi bank account create
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/bankAccounts/ba_dbbl`).set({
+      userId: ALICE_UID,
+      bankName: "Dutch-Bangla Bank (DBBL)",
+      branchName: "Gulshan Branch, Dhaka",
+      routingNumber: "090261725",
+      accountHolderName: "Abdul Karim",
+      accountNumber: "1151010048219",
+      accountType: "SAVINGS",
+      primaryAccount: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Cross-user read & write denied
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/bankAccounts/ba_dbbl`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/bankAccounts`).get());
+
+  // Update primaryAccount flag
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/bankAccounts/ba_dbbl`).update({
+      primaryAccount: false,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Valid BDT MFS transaction & PaymentLink with acceptedChannels
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/transactions/tx_mfs_1`).set({
+      ...validTransactionPayload(ALICE_UID, created),
+      currency: "BDT",
+      method: "BD_MFS",
+      paymentProvider: "bKash",
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/transactions/tx_banglaqr_1`).set({
+      ...validTransactionPayload(ALICE_UID, created),
+      currency: "BDT",
+      method: "BD_BANGLA_QR",
+      paymentProvider: "BanglaQR Universal",
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/paymentLinks/link_bd_1`).set({
+      ...validLinkPayload(ALICE_UID, created),
+      currency: "BDT",
+      acceptedChannels: ["BD_MFS", "BD_BANK_WALLET", "BD_BANK_ACCOUNT", "BD_BANGLA_QR", "BD_PAYMENT_SYSTEM"],
+    })
+  );
+
+  await assertSucceeds(aliceDb.doc(`users/${ALICE_UID}/bankAccounts/ba_dbbl`).delete());
+});
+
